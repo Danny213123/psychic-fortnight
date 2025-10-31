@@ -14,6 +14,7 @@ class Document:
         self.authors = authors
         self.n = n
         self.x = x
+        self.terms = []
 
     def word_count(self):
         """
@@ -21,6 +22,24 @@ class Document:
         :return: Word count
         """
         return len(self.text.split())
+
+
+    def get_terms(self):
+        """
+        Get the list of terms in the document
+        :return: List of terms
+        """
+        return self.terms
+    
+    
+    def add_term(self, term):
+        """
+        Add a term to the document's term list
+        :param term: Term to add
+        """
+        if term not in self.terms:
+            self.terms.append(term)
+            self.terms.sort()
 
     def check_text_empty(self):
         """

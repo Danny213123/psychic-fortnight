@@ -3,12 +3,26 @@ import gzip
 import math
 import pickle
 import sys
+import time
 from pathlib import Path
 from typing import List, Dict, Tuple
+from document import Document
 
 from nltk.tokenize import word_tokenize
 from stemming import PorterStemmer
 from term import Term
+
+global index
+index: dict[str, int]
+
+global terms_dict
+terms_dict: dict[str, Term] = {}
+
+global document_dict
+document_dict: dict[int, Document] = {}
+
+global idf_dict
+idf_dict: dict[str, float] = {}
 
 
 def load_documents(path: Path) -> dict:
@@ -17,8 +31,11 @@ def load_documents(path: Path) -> dict:
     :param path: Path to the gzip file
     :return: Dictionary of document IDs and their metadata
     """
+    global documents
+
     with gzip.open(path, "rb") as f:
-        return pickle.load(f)
+        documents = pickle.load(f)
+    return documents
 
 
 def load_index(path: Path) -> dict:
@@ -27,8 +44,11 @@ def load_index(path: Path) -> dict:
     :param path: Path to the gzip file
     :return: Dictionary of terms and their document frequencies
     """
+    global index
+
     with gzip.open(path, "rb") as f:
-        return pickle.load(f)
+        index = pickle.load(f)
+    return index
 
 
 def load_postings(path: Path) -> dict:
@@ -387,6 +407,8 @@ def search(
                 print(f"Term: '{term}'")
                 print(f"  Document Frequency (df): {df}")
                 print(f"  Inverse Document Frequency (idf): {idf:.6f}")
+                print(f"  Query Term Frequency (tf): {query_vector[term]:.6f}")
+                print(f"  Query Weight: {query_vector[term]:.6f}\n")
         print("-" * 60 + "\n")
 
     # Compute query vector length
@@ -432,6 +454,46 @@ def load_stopwords(stopwords_file: Path) -> set:
             for line in f:
                 stopwords.add(normalize(line.strip()))
     return stopwords
+
+
+def calculate_idf_dict(terms_dict: dict, total_docs: int) -> dict:
+    global idf_dict
+
+    with open("output/idf_values.txt", "w", encoding="utf-8") as f:
+
+        f.write("Calculating IDF values for terms...\n")
+        f.write("-" * 50 + "\n")
+        f.write(f"Total Documents: {total_docs}\n\n")
+
+        for term, term_obj in terms_dict.items():
+            doc_freq = term_obj.postings.size
+            idf = calculate_idf(doc_freq, total_docs)
+            idf_dict[term] = idf
+            f.write(f"Term: '{term}' | Document Frequency: {doc_freq}\n")
+            f.write(f"Term: '{term}' | Inverse Document Frequency: {idf}\n")
+
+        f.write("-" * 50 + "\n")
+
+        return idf_dict
+    
+
+def calculate_tf_vectors (document_dict: dict, stemming: bool) -> dict:
+    with open("output/tf_vectors.txt", "w", encoding="utf-8") as f:
+        f.write("Calculating TF vectors for documents...\n")
+        f.write("-" * 50 + "\n")
+        tf_vectors = {}
+        for doc_id, doc_obj in document_dict.items():
+            tf_vector = {}
+            f.write(f"Document ID: {doc_id}\n")
+            f.write(f"Document Terms: {doc_obj.terms}\n")
+            for term in doc_obj.terms:
+                f.write(f"Processing Term: '{term}'\n")
+                term_freq = terms_dict[term].postings[doc_id].tf
+                tf_vector[term] = term_freq / doc_obj.length
+                f.write(f"Document ID: {doc_id} | Term: '{term}' | TF: {tf_vector[term]}\n")
+            f.write("-" * 50 + "\n")
+            tf_vectors[doc_id] = tf_vector
+        return tf_vectors
 
 
 def read_cli() -> argparse.Namespace:

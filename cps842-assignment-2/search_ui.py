@@ -6,17 +6,7 @@ Displays search results with ranking order, document title, and author names
 import argparse
 import sys
 from pathlib import Path
-from search import (
-    load_documents,
-    load_postings,
-    build_document_term_vectors,
-    compute_document_lengths,
-    load_stopwords,
-    search,
-    extract_context_snippet,
-    compute_query_vector,
-    process_query
-)
+from search import *
 
 
 def display_results(results, document_dict, query_terms, terms_dict, term_stats, stemming_enabled, query_vector, doc_vectors):
@@ -163,6 +153,14 @@ def main():
     terms_dict = load_postings(args.postings)
     document_dict = load_documents(args.documents)
     print(f"Loaded {len(terms_dict)} terms and {len(document_dict)} documents.")
+
+    idf_dict = calculate_idf_dict(terms_dict, len(document_dict))
+    tf_vectors = calculate_tf_vectors(document_dict, args.stemming)
+
+    print(f"Loaded {len(idf_dict)} IDF values.")
+    print(f"{idf_dict}\n")
+
+    load_index(args.index)
 
     # Pre-compute document vectors and lengths
     print("Pre-computing document TF-IDF vectors...")

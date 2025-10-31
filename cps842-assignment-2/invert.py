@@ -242,6 +242,11 @@ def pickle_documents(path: Path) -> None:
     :return: None
     """
     global document_dict
+
+    with open("output/document_dict_debug.txt", "w", encoding="utf-8") as f:
+        for doc_id, doc in document_dict.items():
+            f.write(f"{doc_id}: {doc}\n")
+            f.write(f"Document Terms: {doc.get_terms()}\n\n")
     path.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(path, "wb") as f:
         pickle.dump(document_dict, f, protocol=pickle.HIGHEST_PROTOCOL)
@@ -329,6 +334,8 @@ def grab_terms_from_all_documents(
     global terms_dict
     terms_dict = {}
 
+    global document_dict
+
     # check if stopwords removal is enabled and if file exists
     stopword_set = set()
     if stopwords and stopwords_file.exists():
@@ -377,6 +384,7 @@ def grab_terms_from_all_documents(
 
                 # Add occurrence with current position
                 term_obj.add_occurrence(doc.document_id, position_pointer)
+                document_dict[doc.document_id].add_term(processed_term)
 
                 position_pointer += 1
 

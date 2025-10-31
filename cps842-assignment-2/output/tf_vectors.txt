@@ -1,0 +1,62 @@
+Calculating TF vectors for documents...
+--------------------------------------------------
+Document ID: 1
+Document Terms: []
+--------------------------------------------------
+Document ID: 2
+Document Terms: []
+--------------------------------------------------
+Document ID: 3
+Document Terms: []
+--------------------------------------------------
+Document ID: 4
+Document Terms: []
+--------------------------------------------------
+Document ID: 5
+Document Terms: []
+--------------------------------------------------
+Document ID: 6
+Document Terms: []
+--------------------------------------------------
+Document ID: 7
+Document Terms: []
+--------------------------------------------------
+Document ID: 8
+Document Terms: []
+--------------------------------------------------
+Document ID: 9
+Document Terms: []
+--------------------------------------------------
+Document ID: 10
+Document Terms: []
+--------------------------------------------------
+Document ID: 11
+Document Terms: []
+--------------------------------------------------
+Document ID: 12
+Document Terms: []
+--------------------------------------------------
+Document ID: 13
+Document Terms: []
+--------------------------------------------------
+Document ID: 14
+Document Terms: []
+--------------------------------------------------
+Document ID: 15
+Document Terms: []
+--------------------------------------------------
+Document ID: 16
+Document Terms: []
+--------------------------------------------------
+Document ID: 17
+Document Terms: []
+--------------------------------------------------
+Document ID: 18
+Document Terms: []
+--------------------------------------------------
+Document ID: 19
+Document Terms: []
+--------------------------------------------------
+Document ID: 20
+Document Terms: ['acceler', 'appli', 'converg', 'discuss', 'diverg', 'equat', 'exampl', 'given', 'if', 'illustr', 'induc', 'iter', 'procedur', 'rate', 'solut', 'techniqu', 'which']
+Processing Term: 'acceler'
