@@ -15,6 +15,9 @@ class Document:
         self.n = n
         self.x = x
         self.terms = []
+        self.tf_vector = {}  # Dictionary mapping term -> TF weight (1 + log10(tf))
+        self.weight_vector = {}  # Dictionary mapping term -> TF-IDF weight (tf * idf)
+        self.static_quality_score = 0.0  # Query-independent quality score g(d)
 
     def word_count(self):
         """
@@ -40,6 +43,48 @@ class Document:
         if term not in self.terms:
             self.terms.append(term)
             self.terms.sort()
+
+    def set_tf_vector(self, tf_vector):
+        """
+        Set the TF weight vector for this document
+        :param tf_vector: Dictionary mapping term -> TF weight
+        """
+        self.tf_vector = tf_vector
+
+    def get_tf_vector(self):
+        """
+        Get the TF weight vector for this document
+        :return: Dictionary mapping term -> TF weight
+        """
+        return self.tf_vector
+
+    def set_weight_vector(self, weight_vector):
+        """
+        Set the TF-IDF weight vector for this document
+        :param weight_vector: Dictionary mapping term -> TF-IDF weight
+        """
+        self.weight_vector = weight_vector
+
+    def get_weight_vector(self):
+        """
+        Get the TF-IDF weight vector for this document
+        :return: Dictionary mapping term -> TF-IDF weight
+        """
+        return self.weight_vector
+
+    def set_static_quality_score(self, score):
+        """
+        Set the static quality score for this document
+        :param score: Static quality score (0.0 to 1.0)
+        """
+        self.static_quality_score = score
+
+    def get_static_quality_score(self):
+        """
+        Get the static quality score for this document
+        :return: Static quality score
+        """
+        return self.static_quality_score
 
     def check_text_empty(self):
         """

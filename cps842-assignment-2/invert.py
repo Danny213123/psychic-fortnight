@@ -346,7 +346,11 @@ def grab_terms_from_all_documents(
     debug_path = Path("debug/docs_terms_debug.txt")
     debug_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with debug_path.open("w", encoding="utf-8") as f:
+    # Debug file to track term addition
+    debug_add_path = Path("debug/term_addition_debug.txt")
+    debug_add_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with debug_path.open("w", encoding="utf-8") as f, debug_add_path.open("w", encoding="utf-8") as f_add:
         for doc in Documents:
             doc_terms = grab_terms(doc)
 
@@ -358,6 +362,16 @@ def grab_terms_from_all_documents(
             )
 
             position_pointer = 0
+
+            # Get the document from document_dict to ensure we're modifying the right object
+            current_doc = document_dict[doc.document_id]
+
+            f_add.write(f"\n=== Processing Document ID: {doc.document_id} ===\n")
+            f_add.write(f"Before processing - doc.terms: {doc.terms}\n")
+            f_add.write(f"Before processing - current_doc.terms: {current_doc.terms}\n")
+            f_add.write(f"Same object? {doc is current_doc}\n")
+
+            processed_terms_added = []
 
             # count terms in global index
             for term in doc_terms:
@@ -384,9 +398,14 @@ def grab_terms_from_all_documents(
 
                 # Add occurrence with current position
                 term_obj.add_occurrence(doc.document_id, position_pointer)
-                document_dict[doc.document_id].add_term(processed_term)
+                current_doc.add_term(processed_term)
+                processed_terms_added.append(processed_term)
 
                 position_pointer += 1
+
+            f_add.write(f"Processed terms added: {len(processed_terms_added)}\n")
+            f_add.write(f"After processing - current_doc.terms: {current_doc.terms[:10]}...\n")
+            f_add.write(f"Total unique terms in document: {len(current_doc.terms)}\n")
 
     return list(terms_dict.keys())
 

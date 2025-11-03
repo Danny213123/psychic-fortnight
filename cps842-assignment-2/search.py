@@ -289,6 +289,47 @@ def compute_query_vector(
     return query_vector
 
 
+def compute_query_tf_idf_vectors(
+    query_terms: List[str],
+    terms_dict: dict,
+    total_docs: int
+) -> tuple[Dict[str, float], Dict[str, float], Dict[str, float]]:
+    """
+    Compute TF vector, IDF values, and TF-IDF weighted query vector separately
+    :param query_terms: List of processed query terms
+    :param terms_dict: Dictionary of Term objects from the index
+    :param total_docs: Total number of documents
+    :return: Tuple of (tf_vector, idf_vector, tfidf_vector)
+    """
+    tf_vector = {}
+    idf_vector = {}
+    tfidf_vector = {}
+    term_counts = {}
+
+    # Count term frequencies in query
+    for term in query_terms:
+        term_counts[term] = term_counts.get(term, 0) + 1
+
+    # Calculate TF, IDF, and TF-IDF for each unique term
+    for term, count in term_counts.items():
+        if term not in terms_dict:
+            continue
+
+        # Calculate TF weight
+        tf = calculate_tf(count)
+        tf_vector[term] = tf
+
+        # Calculate IDF
+        doc_freq = terms_dict[term].postings.size
+        idf = calculate_idf(doc_freq, total_docs)
+        idf_vector[term] = idf
+
+        # Calculate TF-IDF weight
+        tfidf_vector[term] = tf * idf
+
+    return tf_vector, idf_vector, tfidf_vector
+
+
 def build_document_term_vectors(
     terms_dict: dict,
     total_docs: int
@@ -352,6 +393,130 @@ def cosine_similarity(
             dot_product += q_weight * doc_vector[term]
 
     return dot_product / (query_length * doc_length)
+
+
+def cosine_similarity_common_terms(
+    query_vector: Dict[str, float],
+    doc_vector: Dict[str, float]
+) -> tuple[float, set[str]]:
+    """
+    Calculate cosine similarity between query and document vectors
+    Uses full vector magnitudes for proper normalization
+    :param query_vector: Query TF-IDF weight vector
+    :param doc_vector: Document TF-IDF weight vector
+    :return: Tuple of (cosine similarity score, set of common terms)
+    """
+    # Step 1: Find common terms between query and document
+    common_terms = set(query_vector.keys()) & set(doc_vector.keys())
+
+    if not common_terms:
+        return 0.0, set()
+
+    # Step 2: Calculate dot product using common terms
+    dot_product = 0.0
+    for term in common_terms:
+        dot_product += query_vector[term] * doc_vector[term]
+
+    # Step 3: Calculate full vector magnitudes (using all terms, not just common ones)
+    query_magnitude = math.sqrt(sum(w ** 2 for w in query_vector.values()))
+    doc_magnitude = math.sqrt(sum(w ** 2 for w in doc_vector.values()))
+
+    if query_magnitude == 0 or doc_magnitude == 0:
+        return 0.0, common_terms
+
+    similarity = dot_product / (query_magnitude * doc_magnitude)
+
+    return similarity, common_terms
+
+
+def search_with_weight_vectors(
+    query: str,
+    terms_dict: dict,
+    document_dict: dict,
+    stopwords_enabled: bool = False,
+    stopwords: set = None,
+    stemming_enabled: bool = False,
+    top_k: int = 10,
+    verbose: bool = True,
+    use_static_quality: bool = False,
+    quality_weight: float = 0.3
+) -> Tuple[List[Tuple[int, float, set[str]]], Dict[str, Tuple[float, float, float]], List[str]]:
+    """
+    Search using weight vectors stored in documents with common terms approach
+    :param query: Free text query
+    :param terms_dict: Dictionary of Term objects
+    :param document_dict: Dictionary of Document objects
+    :param stopwords_enabled: Whether to remove stopwords
+    :param stopwords: Set of stopwords
+    :param stemming_enabled: Whether to apply stemming
+    :param top_k: Number of top results to return
+    :param verbose: Whether to print query term statistics
+    :param use_static_quality: Whether to combine static quality score with cosine similarity
+    :param quality_weight: Weight for static quality score (0.0 to 1.0), remaining weight goes to cosine similarity
+    :return: Tuple of (list of (doc_id, score, common_terms), query stats, query terms)
+    """
+    # Process query
+    query_terms = process_query(query, stopwords_enabled, stopwords, stemming_enabled)
+
+    if not query_terms:
+        return [], {}, []
+
+    total_docs = len(document_dict)
+
+    # Compute query TF, IDF, and TF-IDF vectors
+    query_tf_vector, query_idf_vector, query_tfidf_vector = compute_query_tf_idf_vectors(
+        query_terms, terms_dict, total_docs
+    )
+
+    if not query_tfidf_vector:
+        return [], {}, query_terms
+
+    # Collect query term statistics
+    query_stats = {}
+    if verbose:
+        print("\nQuery Term Statistics:")
+        print("-" * 80)
+        for term in query_tfidf_vector.keys():
+            tf = query_tf_vector[term]
+            idf = query_idf_vector[term]
+            tfidf = query_tfidf_vector[term]
+            doc_freq = terms_dict[term].postings.size if term in terms_dict else 0
+            query_stats[term] = (tf, idf, tfidf)
+            print(f"Term: '{term}'")
+            print(f"  Document Frequency (df): {doc_freq}")
+            print(f"  Query TF: {tf:.6f}")
+            print(f"  IDF: {idf:.6f}")
+            print(f"  Query TF-IDF Weight: {tfidf:.6f}\n")
+        print("-" * 80 + "\n")
+
+    # Calculate cosine similarity for each document using common terms approach
+    scores = []
+    for doc_id, doc_obj in document_dict.items():
+        doc_weight_vector = doc_obj.get_weight_vector()
+
+        if not doc_weight_vector:
+            continue
+
+        # Calculate cosine similarity using only common terms
+        similarity, common_terms = cosine_similarity_common_terms(
+            query_tfidf_vector,
+            doc_weight_vector
+        )
+
+        if similarity > 0:
+            # Combine with static quality score if enabled
+            if use_static_quality:
+                quality_score = doc_obj.get_static_quality_score()
+                # score(d, q) = alpha * g(d) + (1 - alpha) * cos(d, q)
+                final_score = quality_weight * quality_score + (1 - quality_weight) * similarity
+            else:
+                final_score = similarity
+
+            scores.append((doc_id, final_score, common_terms))
+
+    # Sort by score in descending order and return top K
+    scores.sort(key=lambda x: x[1], reverse=True)
+    return scores[:top_k], query_stats, query_terms
 
 
 def search(
@@ -477,23 +642,159 @@ def calculate_idf_dict(terms_dict: dict, total_docs: int) -> dict:
         return idf_dict
     
 
-def calculate_tf_vectors (document_dict: dict, stemming: bool) -> dict:
+def calculate_tf_vectors(document_dict: dict, terms_dict: dict) -> dict:
+    """
+    Generate weight vectors for each document using calculate_tf
+    :param document_dict: Dictionary of Document objects
+    :param terms_dict: Dictionary of Term objects
+    :return: Dictionary mapping document IDs to their TF weight vectors
+    """
     with open("output/tf_vectors.txt", "w", encoding="utf-8") as f:
-        f.write("Calculating TF vectors for documents...\n")
+        f.write("Calculating TF weight vectors for documents...\n")
         f.write("-" * 50 + "\n")
         tf_vectors = {}
+
         for doc_id, doc_obj in document_dict.items():
             tf_vector = {}
-            f.write(f"Document ID: {doc_id}\n")
-            f.write(f"Document Terms: {doc_obj.terms}\n")
+            f.write(f"\nDocument ID: {doc_id}\n")
+            f.write(f"Title: {doc_obj.title}\n")
+            f.write(f"Terms in document: {len(doc_obj.terms)}\n")
+
+            # For each term in the document, calculate TF weight
             for term in doc_obj.terms:
-                f.write(f"Processing Term: '{term}'\n")
-                term_freq = terms_dict[term].postings[doc_id].tf
-                tf_vector[term] = term_freq / doc_obj.length
-                f.write(f"Document ID: {doc_id} | Term: '{term}' | TF: {tf_vector[term]}\n")
+                if term in terms_dict and doc_id in terms_dict[term].postings:
+                    # Get raw term frequency
+                    raw_tf = terms_dict[term].postings[doc_id].tf
+                    # Calculate weighted term frequency using calculate_tf
+                    tf_weight = calculate_tf(raw_tf)
+                    tf_vector[term] = tf_weight
+                    f.write(f"  Term: '{term}' | Raw TF: {raw_tf} | Weighted TF: {tf_weight:.6f}\n")
+
             f.write("-" * 50 + "\n")
+
+            # Store TF vector in the document object
+            doc_obj.set_tf_vector(tf_vector)
             tf_vectors[doc_id] = tf_vector
+
+        f.write(f"\nTotal documents processed: {len(tf_vectors)}\n")
         return tf_vectors
+
+
+def calculate_static_quality_scores(document_dict: dict) -> dict:
+    """
+    Calculate static quality scores g(d) for all documents based on document features
+    Uses normalized features: publication year, word count, and number of unique terms
+    :param document_dict: Dictionary of Document objects
+    :return: Dictionary mapping document IDs to their static quality scores (0.0 to 1.0)
+    """
+    quality_scores = {}
+
+    # Extract features for all documents
+    word_counts = []
+    unique_terms_counts = []
+    years = []
+
+    for doc_id, doc in document_dict.items():
+        word_count = doc.word_count()
+        unique_terms = len(doc.terms)
+
+        # Try to extract year from publication date
+        year = 0
+        if doc.publication_date:
+            # Format is typically "CACM Month, Year"
+            parts = doc.publication_date.split()
+            if len(parts) >= 2:
+                try:
+                    year = int(parts[-1].strip(','))
+                except:
+                    year = 0
+
+        word_counts.append(word_count)
+        unique_terms_counts.append(unique_terms)
+        years.append(year)
+
+    # Calculate min and max for normalization
+    min_word_count = min(word_counts) if word_counts else 1
+    max_word_count = max(word_counts) if word_counts else 1
+    min_unique_terms = min(unique_terms_counts) if unique_terms_counts else 1
+    max_unique_terms = max(unique_terms_counts) if unique_terms_counts else 1
+    min_year = min([y for y in years if y > 0]) if any(y > 0 for y in years) else 1958
+    max_year = max(years) if years else 1979
+
+    # Calculate normalized scores for each document
+    for i, (doc_id, doc) in enumerate(document_dict.items()):
+        word_count = word_counts[i]
+        unique_terms = unique_terms_counts[i]
+        year = years[i]
+
+        # Normalize features to [0, 1]
+        if max_word_count > min_word_count:
+            norm_word_count = (word_count - min_word_count) / (max_word_count - min_word_count)
+        else:
+            norm_word_count = 0.5
+
+        if max_unique_terms > min_unique_terms:
+            norm_unique_terms = (unique_terms - min_unique_terms) / (max_unique_terms - min_unique_terms)
+        else:
+            norm_unique_terms = 0.5
+
+        if year > 0 and max_year > min_year:
+            norm_year = (year - min_year) / (max_year - min_year)
+        else:
+            norm_year = 0.5
+
+        # Combine features with weights (more recent = better, longer = better, more unique terms = better)
+        # Weight: 40% recency, 30% unique terms, 30% word count
+        quality_score = 0.4 * norm_year + 0.3 * norm_unique_terms + 0.3 * norm_word_count
+
+        # Store in document object
+        doc.set_static_quality_score(quality_score)
+        quality_scores[doc_id] = quality_score
+
+    return quality_scores
+
+
+def calculate_tfidf_weight_vectors(document_dict: dict, terms_dict: dict, idf_dict: dict) -> dict:
+    """
+    Generate TF-IDF weight vectors for each document by multiplying TF weight with IDF
+    :param document_dict: Dictionary of Document objects
+    :param terms_dict: Dictionary of Term objects
+    :param idf_dict: Dictionary mapping terms to their IDF values
+    :return: Dictionary mapping document IDs to their TF-IDF weight vectors
+    """
+    with open("output/tfidf_weight_vectors.txt", "w", encoding="utf-8") as f:
+        f.write("Calculating TF-IDF weight vectors for documents...\n")
+        f.write("-" * 50 + "\n")
+        weight_vectors = {}
+
+        for doc_id, doc_obj in document_dict.items():
+            weight_vector = {}
+            f.write(f"\nDocument ID: {doc_id}\n")
+            f.write(f"Title: {doc_obj.title}\n")
+            f.write(f"Terms in document: {len(doc_obj.terms)}\n")
+
+            # For each term in the document, calculate TF-IDF weight
+            for term in doc_obj.terms:
+                if term in terms_dict and doc_id in terms_dict[term].postings and term in idf_dict:
+                    # Get raw term frequency
+                    raw_tf = terms_dict[term].postings[doc_id].tf
+                    # Calculate weighted term frequency using calculate_tf
+                    tf_weight = calculate_tf(raw_tf)
+                    # Get IDF value
+                    idf = idf_dict[term]
+                    # Calculate TF-IDF weight
+                    tfidf_weight = tf_weight * idf
+                    weight_vector[term] = tfidf_weight
+                    f.write(f"  Term: '{term}' | TF: {tf_weight:.6f} | IDF: {idf:.6f} | TF-IDF: {tfidf_weight:.6f}\n")
+
+            f.write("-" * 50 + "\n")
+
+            # Store TF-IDF weight vector in the document object
+            doc_obj.set_weight_vector(weight_vector)
+            weight_vectors[doc_id] = weight_vector
+
+        f.write(f"\nTotal documents processed: {len(weight_vectors)}\n")
+        return weight_vectors
 
 
 def read_cli() -> argparse.Namespace:
@@ -582,6 +883,21 @@ def main():
     document_dict = load_documents(args.documents)
 
     print(f"Loaded {len(terms_dict)} terms and {len(document_dict)} documents.")
+
+    # Calculate IDF values for all terms
+    print("Calculating IDF values for all terms...")
+    idf_dict = calculate_idf_dict(terms_dict, len(document_dict))
+    print(f"IDF values saved to output/idf_values.txt")
+
+    # Calculate TF weight vectors for all documents
+    print("Calculating TF weight vectors for all documents...")
+    tf_vectors = calculate_tf_vectors(document_dict, terms_dict)
+    print(f"TF weight vectors saved to output/tf_vectors.txt")
+
+    # Calculate TF-IDF weight vectors for all documents
+    print("Calculating TF-IDF weight vectors for all documents...")
+    weight_vectors = calculate_tfidf_weight_vectors(document_dict, terms_dict, idf_dict)
+    print(f"TF-IDF weight vectors saved to output/tfidf_weight_vectors.txt")
 
     # Pre-compute document vectors and lengths
     print("Pre-computing document TF-IDF vectors...")

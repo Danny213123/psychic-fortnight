@@ -9,6 +9,121 @@ from pathlib import Path
 from search import *
 
 
+def write_results_to_file(query, query_vector, document_dict, doc_vectors, doc_lengths, output_file="output/query_results.txt"):
+    """
+    Write query results to a file including cosine similarity scores for ALL documents
+    Uses length normalization with ONLY query terms: sim(d,q) = (d•q) / (|d| * |q|)
+    where |d| and |q| are calculated using only the query terms
+    :param query: The original query string
+    :param query_vector: TF-IDF weight vector for the query
+    :param document_dict: Dictionary of Document objects
+    :param doc_vectors: Pre-computed document TF-IDF vectors
+    :param doc_lengths: Pre-computed document vector lengths (not used)
+    :param output_file: Path to the output file
+    """
+    import os
+    import math
+    os.makedirs(os.path.dirname(output_file), exist_ok=True)
+
+    # Calculate query vector length (magnitude) using query terms
+    query_length = math.sqrt(sum(w ** 2 for w in query_vector.values()))
+
+    all_scores = []
+
+    for doc_id in document_dict.keys():
+        if doc_id not in doc_vectors:
+            continue
+
+        doc_vector = doc_vectors[doc_id]
+
+        # Calculate document vector length using ONLY query terms
+        doc_length_query_terms = math.sqrt(sum(doc_vector.get(term, 0) ** 2 for term in query_vector.keys()))
+
+        # Calculate cosine similarity with length normalization
+        # sim(d,q) = Σ(wij * wiq) / (sqrt(Σwij²) * sqrt(Σwiq²))
+        # where the sums are only over query terms
+        if query_length == 0 or doc_length_query_terms == 0:
+            score = 0.0
+        else:
+            # Calculate dot product (numerator)
+            dot_product = 0.0
+            for term, q_weight in query_vector.items():
+                if term in doc_vector:
+                    dot_product += q_weight * doc_vector[term]
+
+            # Normalize by vector lengths (denominator)
+            score = dot_product / (query_length * doc_length_query_terms)
+
+        all_scores.append((doc_id, score, doc_length_query_terms))
+
+    # Sort by score in descending order
+    all_scores.sort(key=lambda x: x[1], reverse=True)
+
+    with open(output_file, "a", encoding="utf-8") as f:
+        f.write("=" * 80 + "\n")
+        f.write(f"QUERY: {query}\n")
+        f.write("=" * 80 + "\n\n")
+
+        # Write query weight vector and magnitude
+        f.write("Query Weight Vector (TF-IDF):\n")
+        f.write("-" * 80 + "\n")
+        for term, weight in sorted(query_vector.items()):
+            f.write(f"  '{term}': {weight:.6f}\n")
+        f.write(f"\nQuery Vector Length |q|: {query_length:.6f}\n")
+        f.write(f"Calculation: |q| = √({' + '.join([f'{w:.6f}²' for w in [query_vector[term] for term in sorted(query_vector.keys())]])})\n")
+        f.write("-" * 80 + "\n\n")
+
+        if not all_scores:
+            f.write("No documents found.\n\n")
+            return
+
+        f.write(f"Cosine Similarity for ALL {len(all_scores)} documents (ordered by similarity):\n")
+        f.write(f"Using formula: sim(d,q) = Σ(wij * wiq) / (|d| * |q|)\n")
+        f.write(f"where |d| and |q| are calculated using ONLY query terms\n\n")
+
+        for rank, (doc_id, score, doc_length_query_terms) in enumerate(all_scores, 1):
+            doc = document_dict[doc_id]
+            authors = ", ".join(doc.authors) if doc.authors else "Unknown"
+
+            f.write(f"{rank}. Document ID: {doc_id}\n")
+            f.write(f"   Title: {doc.title}\n")
+            f.write(f"   Authors: {authors}\n")
+
+            # Write query and document weight vectors side by side
+            f.write(f"   Weight Vectors (TF-IDF for query terms):\n")
+            if doc_id in doc_vectors:
+                doc_vector = doc_vectors[doc_id]
+
+                # Header
+                f.write(f"   {'Term':<15} {'Query (wiq)':<15} {'Doc (wij)':<15} {'Product':<15}\n")
+                f.write(f"   {'-'*15} {'-'*15} {'-'*15} {'-'*15}\n")
+
+                # Calculate dot product with detailed breakdown
+                dot_product = 0.0
+                dot_product_terms = []
+                for term in sorted(query_vector.keys()):
+                    q_weight = query_vector.get(term, 0.0)
+                    d_weight = doc_vector.get(term, 0.0)
+                    product = q_weight * d_weight
+                    dot_product += product
+                    dot_product_terms.append(f"{q_weight:.6f}*{d_weight:.6f}")
+                    f.write(f"   {term:<15} {q_weight:<15.6f} {d_weight:<15.6f} {product:<15.6f}\n")
+
+                f.write(f"\n   Document Vector Length |d| (query terms only): {doc_length_query_terms:.6f}\n")
+                f.write(f"   Calculation: |d| = √({' + '.join([f'{doc_vector.get(term, 0.0):.6f}²' for term in sorted(query_vector.keys())])})\n")
+
+                f.write(f"\n   Dot Product (d•q): {dot_product:.6f}\n")
+                f.write(f"   Calculation: d•q = {' + '.join(dot_product_terms)} = {dot_product:.6f}\n")
+
+                f.write(f"\n   Cosine Similarity: {score:.6f}\n")
+                f.write(f"   Calculation: sim(d,q) = {dot_product:.6f} / ({doc_length_query_terms:.6f} * {query_length:.6f}) = {score:.6f}\n")
+            else:
+                f.write(f"     No vector available\n")
+            f.write("\n")
+
+        f.write("=" * 80 + "\n\n")
+
+
 def display_results(results, document_dict, query_terms, terms_dict, term_stats, stemming_enabled, query_vector, doc_vectors):
     """
     Display search results with ranking, title, authors, and highlighted text
@@ -154,11 +269,20 @@ def main():
     document_dict = load_documents(args.documents)
     print(f"Loaded {len(terms_dict)} terms and {len(document_dict)} documents.")
 
+    # Calculate IDF values
+    print("Calculating IDF values for all terms...")
     idf_dict = calculate_idf_dict(terms_dict, len(document_dict))
-    tf_vectors = calculate_tf_vectors(document_dict, args.stemming)
+    print(f"IDF values saved to output/idf_values.txt\n")
 
-    print(f"Loaded {len(idf_dict)} IDF values.")
-    print(f"{idf_dict}\n")
+    # Calculate TF vectors
+    print("Calculating TF weight vectors for all documents...")
+    tf_vectors = calculate_tf_vectors(document_dict, terms_dict)
+    print(f"TF weight vectors saved to output/tf_vectors.txt\n")
+
+    # Calculate TF-IDF weight vectors
+    print("Calculating TF-IDF weight vectors for all documents...")
+    weight_vectors = calculate_tfidf_weight_vectors(document_dict, terms_dict, idf_dict)
+    print(f"TF-IDF weight vectors saved to output/tfidf_weight_vectors.txt\n")
 
     load_index(args.index)
 
@@ -217,6 +341,10 @@ def main():
             # Compute query vector for display
             processed_query_terms = process_query(query, args.stopwords, stopwords, args.stemming)
             query_vector = compute_query_vector(processed_query_terms, terms_dict, len(document_dict))
+
+            # Write results to file (includes ALL documents ordered by similarity)
+            write_results_to_file(query, query_vector, document_dict, doc_vectors, doc_lengths)
+            print(f"\nResults for ALL documents saved to output/query_results.txt")
 
             # Display results
             display_results(results, document_dict, query_terms, terms_dict, term_stats, args.stemming, query_vector, doc_vectors)
