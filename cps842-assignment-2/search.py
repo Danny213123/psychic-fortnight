@@ -54,6 +54,16 @@ def load_postings(path: Path) -> dict:
     return terms_dict
 
 
+def load_pagerank(path: Path) -> dict:
+    """
+    Load PageRank scores from the pickle file
+    :param path: Path to the pickle file
+    :return: Dictionary of document IDs and their PageRank scores
+    """
+    with open(path, "rb") as f:
+        return pickle.load(f)
+
+
 def normalize(text: str) -> str:
     """
     Normalize text by removing punctuation and digits
@@ -344,10 +354,18 @@ def search(
     stopwords: set = None,
     stemming_enabled: bool = False,
     top_k: int = 10,
-    verbose: bool = True
+    verbose: bool = True,
+    pagerank_scores: dict = None,
+    w1: float = 1.0,
+    w2: float = 0.0
 ) -> Tuple[List[Tuple[int, float]], Dict[str, Tuple[int, float]], List[str]]:
     """
     Search for relevant documents using vector space model with cosine similarity
+    and optional PageRank scores.
+
+    Combined score: score(d, q) = w1*cos-score(d, q) + w2*pagerank(d)
+    where w1 + w2 = 1
+
     :param query: Free text query
     :param terms_dict: Dictionary of Term objects
     :param document_dict: Dictionary of Document objects
@@ -358,6 +376,9 @@ def search(
     :param stemming_enabled: Whether to apply stemming
     :param top_k: Number of top results to return
     :param verbose: Whether to print query term statistics
+    :param pagerank_scores: Dictionary of PageRank scores (optional)
+    :param w1: Weight for cosine similarity score (default: 1.0)
+    :param w2: Weight for PageRank score (default: 0.0)
     :return: Tuple of (list of (document_id, score) tuples, dict of term statistics, list of query terms)
     """
     # Process query
@@ -405,15 +426,23 @@ def search(
         if doc_id not in doc_vectors:
             continue
 
-        score = cosine_similarity(
+        cos_score = cosine_similarity(
             query_vector,
             doc_vectors[doc_id],
             query_length,
             doc_lengths[doc_id]
         )
 
-        if score > 0:
-            scores.append((doc_id, score))
+        # Combine with PageRank if available
+        if pagerank_scores is not None and w2 > 0:
+            pr_score = pagerank_scores.get(doc_id, 0.0)
+            # Combined score: w1*cos_score + w2*pagerank
+            final_score = w1 * cos_score + w2 * pr_score
+        else:
+            final_score = cos_score
+
+        if final_score > 0:
+            scores.append((doc_id, final_score))
 
     # Sort by score in descending order and return top K
     scores.sort(key=lambda x: x[1], reverse=True)
@@ -494,6 +523,23 @@ def read_cli() -> argparse.Namespace:
         default=10,
         help="Number of top results to return (default: 10)",
     )
+    parser.add_argument(
+        "--pagerank",
+        type=Path,
+        help="Path to PageRank pickle file (optional)",
+    )
+    parser.add_argument(
+        "--w1",
+        type=float,
+        default=1.0,
+        help="Weight for cosine similarity score (default: 1.0)",
+    )
+    parser.add_argument(
+        "--w2",
+        type=float,
+        default=0.0,
+        help="Weight for PageRank score (default: 0.0)",
+    )
     return parser.parse_args()
 
 
@@ -533,13 +579,37 @@ def main():
         stopwords = load_stopwords(args.stopwords_file)
         print(f"Loaded {len(stopwords)} stopwords.")
 
+    # Load PageRank scores if provided
+    pagerank_scores = None
+    if args.pagerank:
+        if not args.pagerank.exists():
+            print(f"Warning: PageRank file {args.pagerank} does not exist. PageRank will not be used.", file=sys.stderr)
+        else:
+            pagerank_scores = load_pagerank(args.pagerank)
+            print(f"Loaded PageRank scores for {len(pagerank_scores)} documents.")
+
+    # Validate weights
+    if args.w1 + args.w2 != 1.0:
+        print(f"Warning: w1 ({args.w1}) + w2 ({args.w2}) = {args.w1 + args.w2} != 1.0", file=sys.stderr)
+        print(f"Normalizing weights...", file=sys.stderr)
+        total = args.w1 + args.w2
+        if total > 0:
+            args.w1 = args.w1 / total
+            args.w2 = args.w2 / total
+            print(f"Normalized: w1={args.w1:.4f}, w2={args.w2:.4f}", file=sys.stderr)
+
     # Single query mode or interactive mode
     if args.query:
         # Single query mode
         print(f"\nQuery: {args.query}")
         print(f"Stopwords: {'enabled' if args.stopwords else 'disabled'}")
         print(f"Stemming: {'enabled' if args.stemming else 'disabled'}")
-        print(f"Top-K: {args.top_k}\n")
+        print(f"Top-K: {args.top_k}")
+        if pagerank_scores:
+            print(f"PageRank: enabled (w1={args.w1:.4f}, w2={args.w2:.4f})")
+        else:
+            print(f"PageRank: disabled")
+        print()
 
         results, term_stats, query_terms = search(
             args.query,
@@ -550,7 +620,10 @@ def main():
             args.stopwords,
             stopwords,
             args.stemming,
-            args.top_k
+            args.top_k,
+            pagerank_scores=pagerank_scores,
+            w1=args.w1,
+            w2=args.w2
         )
 
         if not results:
@@ -586,7 +659,12 @@ def main():
         print("\nInteractive search mode (type 'exit' to quit)")
         print(f"Stopwords: {'enabled' if args.stopwords else 'disabled'}")
         print(f"Stemming: {'enabled' if args.stemming else 'disabled'}")
-        print(f"Top-K: {args.top_k}\n")
+        print(f"Top-K: {args.top_k}")
+        if pagerank_scores:
+            print(f"PageRank: enabled (w1={args.w1:.4f}, w2={args.w2:.4f})")
+        else:
+            print(f"PageRank: disabled")
+        print()
 
         while True:
             try:
@@ -608,7 +686,10 @@ def main():
                     args.stopwords,
                     stopwords,
                     args.stemming,
-                    args.top_k
+                    args.top_k,
+                    pagerank_scores=pagerank_scores,
+                    w1=args.w1,
+                    w2=args.w2
                 )
 
                 if not results:

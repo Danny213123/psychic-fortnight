@@ -1,0 +1,27 @@
+Loading index, postings, and documents...
+Loaded 6197 terms and 3204 documents.
+Pre-computing document TF-IDF vectors...
+Pre-computation complete.
+
+Parsing queries and relevance judgments...
+Loaded 64 queries and relevance judgments for 52 queries.
+
+Configuration:
+  - Stopwords: Disabled
+  - Stemming: Enabled
+  - Top-K: 1000
+  - Verbose: Disabled
+  - PageRank: Disabled
+
+================================================================================
+EVALUATING QUERIES
+================================================================================
+
+================================================================================
+EVALUATION RESULTS
+================================================================================
+
+Number of queries evaluated: 52
+Mean Average Precision (MAP): 0.0633
+Average R-Precision: 0.0778
+================================================================================

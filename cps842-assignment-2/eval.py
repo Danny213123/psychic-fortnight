@@ -13,6 +13,7 @@ from search import (
     build_document_term_vectors,
     compute_document_lengths,
     load_stopwords,
+    load_pagerank,
     search
 )
 
@@ -216,6 +217,23 @@ def read_cli() -> argparse.Namespace:
         default=False,
         help="Show detailed results for each query",
     )
+    parser.add_argument(
+        "--pagerank",
+        type=Path,
+        help="Path to PageRank pickle file (optional)",
+    )
+    parser.add_argument(
+        "--w1",
+        type=float,
+        default=1.0,
+        help="Weight for cosine similarity score (default: 1.0)",
+    )
+    parser.add_argument(
+        "--w2",
+        type=float,
+        default=0.0,
+        help="Weight for PageRank score (default: 0.0)",
+    )
     return parser.parse_args()
 
 
@@ -255,6 +273,25 @@ def main():
         stopwords = load_stopwords(args.stopwords_file)
         print(f"Loaded {len(stopwords)} stopwords.")
 
+    # Load PageRank scores if provided
+    pagerank_scores = None
+    if args.pagerank:
+        if not args.pagerank.exists():
+            print(f"Warning: PageRank file {args.pagerank} does not exist. PageRank will not be used.", file=sys.stderr)
+        else:
+            pagerank_scores = load_pagerank(args.pagerank)
+            print(f"Loaded PageRank scores for {len(pagerank_scores)} documents.")
+
+    # Validate weights
+    if args.w1 + args.w2 != 1.0:
+        print(f"Warning: w1 ({args.w1}) + w2 ({args.w2}) = {args.w1 + args.w2} != 1.0", file=sys.stderr)
+        print(f"Normalizing weights...", file=sys.stderr)
+        total = args.w1 + args.w2
+        if total > 0:
+            args.w1 = args.w1 / total
+            args.w2 = args.w2 / total
+            print(f"Normalized: w1={args.w1:.4f}, w2={args.w2:.4f}", file=sys.stderr)
+
     # Parse queries and qrels
     print("\nParsing queries and relevance judgments...")
     queries = parse_queries(args.queries)
@@ -267,6 +304,10 @@ def main():
     print(f"  - Stemming: {'Enabled' if args.stemming else 'Disabled'}")
     print(f"  - Top-K: {args.top_k}")
     print(f"  - Verbose: {'Enabled' if args.verbose else 'Disabled'}")
+    if pagerank_scores:
+        print(f"  - PageRank: Enabled (w1={args.w1:.4f}, w2={args.w2:.4f})")
+    else:
+        print(f"  - PageRank: Disabled")
 
     # Evaluate each query
     print("\n" + "=" * 80)
@@ -298,7 +339,10 @@ def main():
             stopwords,
             args.stemming,
             args.top_k,
-            verbose=False
+            verbose=False,
+            pagerank_scores=pagerank_scores,
+            w1=args.w1,
+            w2=args.w2
         )
 
         # Extract document IDs from results
