@@ -290,7 +290,9 @@ def main():
 
         # exit condition
         if user_input == "ZZEND":
-            print(f"Exiting program. Total attempts: {total_attempts}, Total time: {total_time:.6f} seconds, Average time: {(total_time / total_attempts) if total_attempts > 0 else 0:.6f} seconds")
+            print(
+                f"Exiting program. Total attempts: {total_attempts}, Total time: {total_time:.6f} seconds, Average time: {(total_time / total_attempts) if total_attempts > 0 else 0:.6f} seconds"
+            )
             break
 
         # if user input is not empty, look up term

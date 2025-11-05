@@ -221,7 +221,8 @@ def pickle_postings_list(path) -> None:
     """
     Pickle the postings list for all terms
     :param path: Path to the gzip file
-    :return: None"""
+    :return: None
+    """
     global terms_dict
 
     snapshot = {}
@@ -307,16 +308,23 @@ def normalize(text: str) -> str:
 
 def grab_terms(doc: Document) -> dict[str, List[str]]:
     """
-    Grab terms from a specific document
+    Grab terms from a specific document (includes title, authors, and text)
     :param doc: Document object
     :return: List of terms
     """
     # grab terms from a specific document
     terms = []
+    # Add terms from title first
+    for term in tokenize(doc.title):
+        terms.append(normalize(term))
+    # Add terms from authors
+    if doc.authors:
+        for author in doc.authors:
+            for term in tokenize(author):
+                terms.append(normalize(term))
+    # Then add terms from text
     for term in tokenize(doc.text):
         terms.append(normalize(term))
-    #   for term in tokenize(doc.title):
-    #       terms.append(normalize(term))
     return terms
 
 
@@ -350,7 +358,9 @@ def grab_terms_from_all_documents(
     debug_add_path = Path("debug/term_addition_debug.txt")
     debug_add_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with debug_path.open("w", encoding="utf-8") as f, debug_add_path.open("w", encoding="utf-8") as f_add:
+    with debug_path.open("w", encoding="utf-8") as f, debug_add_path.open(
+        "w", encoding="utf-8"
+    ) as f_add:
         for doc in Documents:
             doc_terms = grab_terms(doc)
 
@@ -404,7 +414,9 @@ def grab_terms_from_all_documents(
                 position_pointer += 1
 
             f_add.write(f"Processed terms added: {len(processed_terms_added)}\n")
-            f_add.write(f"After processing - current_doc.terms: {current_doc.terms[:10]}...\n")
+            f_add.write(
+                f"After processing - current_doc.terms: {current_doc.terms[:10]}...\n"
+            )
             f_add.write(f"Total unique terms in document: {len(current_doc.terms)}\n")
 
     return list(terms_dict.keys())

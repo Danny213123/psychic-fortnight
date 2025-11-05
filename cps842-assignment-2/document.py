@@ -15,9 +15,9 @@ class Document:
         self.n = n
         self.x = x
         self.terms = []
-        self.tf_vector = {}  # Dictionary mapping term -> TF weight (1 + log10(tf))
-        self.weight_vector = {}  # Dictionary mapping term -> TF-IDF weight (tf * idf)
-        self.static_quality_score = 0.0  # Query-independent quality score g(d)
+        self.tf_vector = {}
+        self.weight_vector = {}
+        self.static_quality_score = 0.0
 
     def word_count(self):
         """
@@ -26,15 +26,13 @@ class Document:
         """
         return len(self.text.split())
 
-
     def get_terms(self):
         """
         Get the list of terms in the document
         :return: List of terms
         """
         return self.terms
-    
-    
+
     def add_term(self, term):
         """
         Add a term to the document's term list

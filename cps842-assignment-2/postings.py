@@ -79,7 +79,7 @@ class PostingsList:
             result.append((cur.document_id, cur.tf, list(cur.positions)))
             cur = cur.right
         return result
-    
+
     def sorted_by_tf(self):
         """Return postings sorted by term frequency (tf) in descending order."""
         nodes = []
@@ -100,7 +100,7 @@ class PostingsList:
 
         # Return list of (document_id, tf)
         return [(node.document_id, node.tf) for node in nodes]
-    
+
     def items(self):
         """returns all nodes in the postings list"""
         nodes = []

@@ -1,99 +1,136 @@
-# CPS842: Information Retrieval and Web Search
+# CPS842: Vector Space Model Search with Cosine Similarity
 
-## NOTES
+## Overview
 
-After the lab demo, I have applied normalization to the queries, the same that are applied to the terms, I have also added in an additional check if the term being looked up was stemmed using the PorterStemming algorithm.
+This assignment implements a vector space model (VSM) search engine using TF-IDF weighting and cosine similarity for document ranking. The system consists of four main components:
 
-## Inputs
+1. **invert.py** - Creates the inverted index from document collection
+2. **ui.py** - Interactive GUI-based search interface with detailed result output
+3. **eval.py** - Evaluation program for query performance testing
+4. **search.py** - Command-line search interface (legacy/debugging)
 
-First the invert.py program will gather several inputs from the user when executing the program:
-- `--input`: the input file containing the information to be processed.
-- `--output`: the output location for the output information
-- `--stopwords`: boolean input, whether or not to prune stop words
-- `--stopwords-file`: file of common words that will be pruned during the tokenization process
-- `--stemming`: boolean input, whether or not to employ PorterStemming algorithm during the tokenization process
+The actual tokenization, normalization, postings lists, and inverted index has been ported over from the previous assignment, since the inverted index and postings list was done using a BST sorted based on document ID, it was easily ported.
 
-### File Input
+## Running the Programs
 
-The program assumes that the input file is organized in a particular way, but can handle missing inputs in the file,
+The main functionality of the program runs through `search.py`, in this file, all of the calculations are happening, the query taken by the user is tokenized and normalized similarly to how it was done on `test.py`.
 
-```txt
-.I 1
-.T
-Preliminary Report-International Algebraic Language
-.B
-CACM December, 1958
-.A
-Perlis, A. J.
-Samelson,K.
-.N
-CA581203 JB March 22, 1978  8:28 PM
-.X
-100	5	1
-123	5	1
-164	5	1
-...
-```
-
-## Invert.py
-
-In this program, the inverted index will be created, all of the doucments will be processed, with the text being tokenized and sorted depending on documentID, and term strings
-
-### Tokenization
-
-When the user provides the correct arguments and inputs, the program will begin processing the file and create a document object. Information for the document class can be viewed within `document.py`. For each document, the document ID, publication date, text, author(s), and any other information are stored in memory. Once all the document objects are created, the process will begin to tokenize the text of each document. First, the text is split up using nltk's tokenize function and whitespace splitting, in Python, this can be achieved with just a `.split(" ")` and split on punctuation. 
-
-After the text has been tokenized, it will then be further normalized by removing punctuation and numerical values, and subsequently stripped of white spaces and converted to lowercase. During the tokenization process, an index dictionary will be created through a straightforward key-value creation process. It will check if a key already exists and increment the frequency value; otherwise, it will create a new key with a frequency of 0. 
-
-The term object is also created, with the document ID being searched, the term frequency being incremented for each occurrence of a term within the document ID, and the position of the term within the document being tracked using a simple position pointer.
-
-### PorterStemming
-
-The stemming algorithm employed in this program is the PorterStemming algorithm which employs some fundamental rules for each term. Stemming algorithm relies on heuristics checks for each term, to remove derivational
-affixes
-
-- removal of suffixes and prefixes:
-    - `sses` -> `ss`
-    - `ies` -> `i`
-    - `ss` -> `ss`
-    - `s` -> ``
-
-### Index
-
-The index, which is a `term: str -> document frequency: int` mapping, is a hash map with key-value lookups.
-
-### Postings List
-
-The postings list is a little more sophisticated, with a dictionary file in invert.py that maps `term: str -> Term Object`. Inside the Term Object, the term, total document frequency, and the postings list are stored. The postings list is a binary search tree, with each node containing the document ID in which the term appears, the number of times the term appears in the given document, and the position of the term within the document.
-
-### Result
-
-After the invert program has finally run, the index and terms_dict are pickled and will be used in test.py
-
-## Test.py
-
-The Test program will allow users to enter a simple query input of a term, perform a lookup, check if the term exists, and then output the term and its context. The input to test.py will be the two pickle files outputted in the output/ folder.
-
-The given input files are processed, and the data structures are rebuilt from the pickle file. After this, the program will prompt the user for an input term. Given the input term, it checks if it exists; if so, it continues; otherwise, it repeats the input prompt.
-
-Once the term has been retrieved, the user is then prompted again for input, this time for a document ID that contains the term. Once the user provides the document ID, it will return a context of 10 terms, including five terms before and five terms after the first position of the given term.
-
-When the user types in the term ZZEND, the program will stop.
-
-There are screenshots within the .zip file with a few sample runs
-
-## Running the Program
+### Step 1: Build the Inverted Index
 
 ```shell
-
->>>  python invert.py --i cacm/cacm.all --o output/output.txt --stopwords --stemming --stopwords-file stopwords.txt
->>>  python test.py -i output/index.pkl.gz output/postings.pkl.gz
-
+python invert.py --i cacm/cacm.all --o output/output.txt --stopwords --stemming --stopwords-file cacm/common_words
 ```
 
-## Requirements
+**Arguments:**
+```shell
+options:
+  -h, --help            show this help message and exit
+  --input INPUT, -i INPUT
+                        Path to cacm.all file
+  --output OUTPUT, -o OUTPUT
+                        Path to output file
+  --stopwords           Remove stopwords
+  --stopwords-file STOPWORDS_FILE
+                        Path to stopwords file
+  --stemming            Enable Porter stemming
+```
+
+### Step 2: Running UI Interface
+
+This is the main UI interface for search.py, it is best to run the main program through here because you will get a CLI.
 
 ```shell
+python ui.py -i output/index.pkl.gz -p output/postings.pkl.gz -d output/documents.pkl.gz --stopwords --stemming
+```
 
->>>  pip install nltk
+**Arguments:**
+```shell
+options:
+  -h, --help            show this help message and exit
+  --index INDEX, -i INDEX
+                        Path to index pickle file (index.pkl.gz)
+  --postings POSTINGS, -p POSTINGS
+                        Path to postings pickle file (postings.pkl.gz)
+  --documents DOCUMENTS, -d DOCUMENTS
+                        Path to documents pickle file (documents.pkl.gz)
+  --stopwords           Remove stopwords from query
+  --stopwords-file STOPWORDS_FILE
+                        Path to stopwords file
+  --stemming            Enable Porter stemming for query
+  --top-k TOP_K, -k TOP_K
+                        Number of top results to return (default: 10)
+```
+
+### Step 3: Evaluation
+
+The `eval.py` program will go through each query within `query.text` and compare the results to `qrels.text` with results from `search.py`, it will then compare the retrieved documents with the relevant documents, to calculate a precision and recall score. The r-precision is calculated by looking at the total number of relevant documents / the number of top-k retrieved documents.
+
+Recall is the total number of relevant documents found in the retrieved divided by the total number of relevant documents
+Precision@k is the total number of relevant documents found within the top-k of retrieved documents
+R-precision is the total precision at a certain k
+MAP is the average precision across all queries
+Average Precision (AP) is the average precision at each recall step
+
+```shell
+python eval.py
+```
+
+**Arguments:**
+```shell
+options:
+  -h, --help            show this help message and exit
+  --queries QUERIES     Path to query.text file
+  --qrels QRELS         Path to qrels.text file
+  --postings POSTINGS   Path to postings pickle file
+  --documents DOCUMENTS
+                        Path to documents pickle file
+  --stopwords           Remove stopwords from queries
+  --stemming            Enable Porter stemming
+  --top-k TOP_K         Number of results to retrieve per query
+  --query-id QUERY_ID   Run only a specific query ID
+  --use-static-quality  Use static quality score combined with cosine similarity
+  --quality-weight QUALITY_WEIGHT
+                        Weight for static quality score (0.0 to 1.0), default 0.3
+```
+
+## Algorithms
+
+The main algorithm used within this program is the standard calculation of the Cosine similarity between the query and document vectors with length normalization for both query and document vectors. First the `idf` dictionary is created, this is buy looping through the index, which can be found within `index.txt`, and using the formula `log(N/df)`, where `N` is the total number of documents, the `df` is the document frequency of a term. Once that is found, the tf-vectors are created by looping through each document and creating a tf-vector for each term-vector using `1+log(f)`, where `f` is the frequency of a term within a document. After that the weight-vectors are created by taking the tf-vectors for each document, and multiplying by the idf-vector, same goes for the query-vector. The cosine similarity is calculated by using the formula `sim(dj, q) = sum(wiq*wij) / sqrt(sum(wij^2)) * sqrt(sum(wiq^2))`.
+
+A detailed table of all calculations, exactly how they are displayed in lec2 can be found in the `query_results.txt` file within the output/ directory.
+
+## Additional Stuff
+
+### query / document term highlighting
+
+The return query will have terms that are in both the query and document highlighted
+
+```shell
+Context: A mechanical procedure is derived for determining whether a given context-free phrase structure **grammar** is a simple precedence grammar. This procedure consists of elementary operations on suitably defined Boolean matrices. Application of the procedure to operator grammars is...
+```
+
+### Top-K
+
+The Top-K method used in this assignment is just a threshold filter, the search.py will return the top results that have a cosine similarity score above the one defined by the user
+
+## Examples
+
+### Step 1
+```shell
+python invert.py --i cacm/cacm.all --o output/output.txt --stopwords --stemming --stopwords-file cacm/common_words
+```
+
+### Step 2
+```shell
+python ui.py -i output/index.pkl.gz -p output/postings.pkl.gz -d output/documents.pkl.gz --stopwords --stemming
+```
+
+### Step 4
+```shell
+python eval.py --stopwords --stemming
+```
+
+### directly prompting the search.py file
+```shell
+python search.py -i output/index.pkl.gz -p output/postings.pkl.gz -d output/documents.pkl.gz -q "your query" -t 0.15 --stopwords --stemming
 ```
